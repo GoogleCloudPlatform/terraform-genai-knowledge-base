@@ -23,7 +23,7 @@ from datetime import datetime
 import functions_framework
 from cloudevents.http import CloudEvent
 from google import genai  # type: ignore
-from google.genai.types import GenerateContentConfig  # type: ignore
+from google.genai.types import EmbedContentConfig, GenerateContentConfig  # type: ignore
 from google.api_core.client_options import ClientOptions
 from google.api_core.retry import Retry
 from google.cloud import aiplatform
@@ -33,6 +33,10 @@ from google.cloud import storage  # type: ignore
 from google.cloud.aiplatform_v1.types import IndexDatapoint
 
 DOCAI_LOCATION = os.environ.get("DOCAI_LOCATION", "us")
+DEFAULT_GEMINI_LOCATION = "global"
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
+DEFAULT_EMBEDDING_DIMENSIONS = 768
 
 
 @functions_framework.cloud_event
@@ -103,10 +107,7 @@ def process_document(
         # We've already processed this event, this is probably an event retry.
         return
 
-    if doc.get().exists:
-        doc.update(event_entry)
-    else:
-        doc.create(event_entry)
+    doc.set(event_entry, merge=True)
 
     input_gcs_uri = f"gs://{input_bucket}/{filename}"
     print(f"📖 {event_id}: Getting document text")
@@ -136,10 +137,7 @@ def process_document(
     print(f"🗃️ {event_id}: Saving Q&As to Firestore ({len(document_entries)} entries)")
     for entry in document_entries:
         doc = db.document("dataset", entry["question"].replace("/", " "))
-        if doc.get().exists:
-            doc.update(entry)
-        else:
-            doc.create(entry)
+        doc.set(entry, merge=True)
 
     print(f"📝 {event_id}: Writing tuning dataset: gs://{output_bucket}/dataset.jsonl")
     dataset_size = write_tuning_dataset(db, output_bucket)
@@ -256,13 +254,21 @@ def get_pages_embeddings(
         location: Google Cloud location.
         pages: A list of the text in each page of the document.
     """
+    embedding_model = os.environ.get("EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)
+    embedding_dimensions = int(
+        os.environ.get("EMBEDDING_DIMENSIONS", str(DEFAULT_EMBEDDING_DIMENSIONS))
+    )
     genai_client = genai.Client(vertexai=True, project=project, location=location)
 
     max_input_texts = 5
     for batch in itertools.batched(pages, max_input_texts):
         response = genai_client.models.embed_content(
-            model="text-embedding-005",
-            contents=batch,
+            model=embedding_model,
+            contents=list(batch),
+            config=EmbedContentConfig(
+                output_dimensionality=embedding_dimensions,
+                task_type="RETRIEVAL_DOCUMENT",
+            ),
         )
         embeddings = response.embeddings or []
         for embedding in embeddings:
@@ -308,11 +314,19 @@ def generate_questions(project: str, location: str, text: str) -> list[dict[str,
 
     Returns: A list of (question, answer) tuples
     """
+    if not text.strip():
+        return []
+
     # Ask the model to generate the questions and answers.
-    genai_client = genai.Client(vertexai=True, project=project, location=location)
+    gemini_location = os.environ.get("GEMINI_LOCATION", DEFAULT_GEMINI_LOCATION) or location
+    gemini_model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+    genai_client = genai.Client(vertexai=True, project=project, location=gemini_location)
     response = genai_client.models.generate_content(
-        model="gemini-2.0-flash",
-        contents="List 20 self-contained questions and answers that can be answered from the text.",
+        model=gemini_model,
+        contents=[
+            f"Text: {text}",
+            "List 20 self-contained questions and answers that can be answered from the text.",
+        ],
         config=GenerateContentConfig(
             # https://cloud.google.com/vertex-ai/generative-ai/docs/learn/prompts/system-instructions
             system_instruction=[
@@ -334,14 +348,14 @@ def generate_questions(project: str, location: str, text: str) -> list[dict[str,
             },
         ),
     )
-    text = response.text or ""
+    response_text = response.text or ""
 
     # The response is sometimes in code blocks, so we need to extract it.
-    code_block_start = text.find("```")
+    code_block_start = response_text.find("```")
     if code_block_start == -1:
-        code_block = text
+        code_block = response_text
     else:
-        code_block = "\n".join(text[code_block_start:].splitlines()[1:-1])
+        code_block = "\n".join(response_text[code_block_start:].splitlines()[1:-1])
 
     # Parse the response as JSON.
     try:
@@ -366,13 +380,31 @@ def write_tuning_dataset(db: firestore.Client, output_bucket: str) -> int:
     storage_client = storage.Client()
 
     documents = [doc.to_dict() or {} for doc in db.collection("documents").stream()]
-    doc_pages = {doc["filename"]: doc["pages"] for doc in documents}
+    doc_pages = {
+        doc["filename"]: doc["pages"]
+        for doc in documents
+        if isinstance(doc.get("filename"), str) and isinstance(doc.get("pages"), list)
+    }
 
     dataset_size = 0
     with storage_client.get_bucket(output_bucket).blob("dataset.jsonl").open("w") as f:
         for doc in db.collection("dataset").stream():
             entry = doc.to_dict() or {}
-            context = doc_pages[entry["filename"]][entry["page_number"]]
+            filename = entry.get("filename")
+            page_number = entry.get("page_number")
+            question = entry.get("question")
+            answer = entry.get("answer")
+            if (
+                not isinstance(filename, str)
+                or not isinstance(page_number, int)
+                or not isinstance(question, str)
+                or not isinstance(answer, str)
+            ):
+                continue
+            pages = doc_pages.get(filename)
+            if not pages or page_number < 0 or page_number >= len(pages):
+                continue
+            context = pages[page_number]
             row = {
                 "systemInstruction": {
                     "parts": [{"text": "Answer the question based on the following text"}],

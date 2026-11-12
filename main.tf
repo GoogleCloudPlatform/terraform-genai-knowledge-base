@@ -101,14 +101,18 @@ resource "google_cloudfunctions2_function" "webhook" {
     timeout_seconds       = 300 # 5 minutes
     service_account_email = google_service_account.webhook.email
     environment_variables = {
-      PROJECT_ID       = module.project_services.project_id
-      LOCATION         = var.region
-      OUTPUT_BUCKET    = google_storage_bucket.main.name
-      DOCAI_PROCESSOR  = google_document_ai_processor.ocr.id
-      DOCAI_LOCATION   = google_document_ai_processor.ocr.location
-      DATABASE         = google_firestore_database.main.name
-      INDEX_ID         = google_vertex_ai_index.main.id
-      LOG_EXECUTION_ID = true
+      PROJECT_ID           = module.project_services.project_id
+      LOCATION             = var.region
+      OUTPUT_BUCKET        = google_storage_bucket.main.name
+      DOCAI_PROCESSOR      = google_document_ai_processor.ocr.id
+      DOCAI_LOCATION       = google_document_ai_processor.ocr.location
+      DATABASE             = google_firestore_database.main.name
+      INDEX_ID             = google_vertex_ai_index.main.id
+      GEMINI_LOCATION      = "global"
+      GEMINI_MODEL         = "gemini-3.8-flash"
+      EMBEDDING_MODEL      = "gemini-embedding-001"
+      EMBEDDING_DIMENSIONS = "768"
+      LOG_EXECUTION_ID     = true
     }
   }
 }
@@ -117,9 +121,10 @@ resource "google_project_iam_member" "webhook" {
   project = module.project_services.project_id
   member  = google_service_account.webhook.member
   for_each = toset([
-    "roles/aiplatform.serviceAgent", # https://cloud.google.com/iam/docs/service-agents
-    "roles/datastore.user",          # https://cloud.google.com/datastore/docs/access/iam
-    "roles/documentai.apiUser",      # https://cloud.google.com/document-ai/docs/access-control/iam-roles
+    "roles/aiplatform.user",    # https://cloud.google.com/vertex-ai/docs/general/access-control
+    "roles/datastore.user",     # https://cloud.google.com/datastore/docs/access/iam
+    "roles/documentai.apiUser", # https://cloud.google.com/document-ai/docs/access-control/iam-roles
+    "roles/storage.objectUser", # https://cloud.google.com/storage/docs/access-control/iam-roles
   ])
   role = each.key
 }
