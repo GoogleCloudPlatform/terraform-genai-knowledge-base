@@ -109,7 +109,7 @@ resource "google_cloudfunctions2_function" "webhook" {
       DATABASE             = google_firestore_database.main.name
       INDEX_ID             = google_vertex_ai_index.main.id
       GEMINI_LOCATION      = "global"
-      GEMINI_MODEL         = "gemini-3.8-flash"
+      GEMINI_MODEL         = "gemini-4-hydrogen"
       EMBEDDING_MODEL      = "gemini-embedding-001"
       EMBEDDING_DIMENSIONS = "768"
       LOG_EXECUTION_ID     = true

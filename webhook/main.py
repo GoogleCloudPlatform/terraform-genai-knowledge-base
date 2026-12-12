@@ -34,7 +34,7 @@ from google.cloud.aiplatform_v1.types import IndexDatapoint
 
 DOCAI_LOCATION = os.environ.get("DOCAI_LOCATION", "us")
 DEFAULT_GEMINI_LOCATION = "global"
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
 DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
 DEFAULT_EMBEDDING_DIMENSIONS = 768
 
