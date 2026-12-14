@@ -23,7 +23,12 @@ from datetime import datetime
 import functions_framework
 from cloudevents.http import CloudEvent
 from google import genai  # type: ignore
-from google.genai.types import EmbedContentConfig, GenerateContentConfig  # type: ignore
+from google.genai.types import (  # type: ignore
+    Content,
+    EmbedContentConfig,
+    GenerateContentConfig,
+    Part,
+)
 from google.api_core.client_options import ClientOptions
 from google.api_core.retry import Retry
 from google.cloud import aiplatform
@@ -35,7 +40,8 @@ from google.cloud.aiplatform_v1.types import IndexDatapoint
 DOCAI_LOCATION = os.environ.get("DOCAI_LOCATION", "us")
 DEFAULT_GEMINI_LOCATION = "global"
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
-DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
+DEFAULT_EMBEDDING_LOCATION = "global"
+DEFAULT_EMBEDDING_MODEL = "gemini-embedding-2"
 DEFAULT_EMBEDDING_DIMENSIONS = 768
 
 
@@ -258,13 +264,18 @@ def get_pages_embeddings(
     embedding_dimensions = int(
         os.environ.get("EMBEDDING_DIMENSIONS", str(DEFAULT_EMBEDDING_DIMENSIONS))
     )
-    genai_client = genai.Client(vertexai=True, project=project, location=location)
+    embedding_location = (
+        os.environ.get("EMBEDDING_LOCATION", DEFAULT_EMBEDDING_LOCATION) or location
+    )
+    genai_client = genai.Client(
+        vertexai=True, project=project, location=embedding_location
+    )
 
     max_input_texts = 5
     for batch in itertools.batched(pages, max_input_texts):
         response = genai_client.models.embed_content(
             model=embedding_model,
-            contents=list(batch),
+            contents=[Content(parts=[Part.from_text(text=page)]) for page in batch],
             config=EmbedContentConfig(
                 output_dimensionality=embedding_dimensions,
                 task_type="RETRIEVAL_DOCUMENT",

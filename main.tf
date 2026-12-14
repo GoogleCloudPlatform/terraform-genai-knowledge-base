@@ -110,7 +110,8 @@ resource "google_cloudfunctions2_function" "webhook" {
       INDEX_ID             = google_vertex_ai_index.main.id
       GEMINI_LOCATION      = "global"
       GEMINI_MODEL         = "gemini-4-hydrogen"
-      EMBEDDING_MODEL      = "gemini-embedding-001"
+      EMBEDDING_LOCATION   = "global"
+      EMBEDDING_MODEL      = "gemini-embedding-2"
       EMBEDDING_DIMENSIONS = "768"
       LOG_EXECUTION_ID     = true
     }
