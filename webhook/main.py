@@ -35,7 +35,8 @@ from google.cloud.aiplatform_v1.types import IndexDatapoint
 DOCAI_LOCATION = os.environ.get("DOCAI_LOCATION", "us")
 DEFAULT_GEMINI_LOCATION = "global"
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
-DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
+DEFAULT_EMBEDDING_LOCATION = "global"
+DEFAULT_EMBEDDING_MODEL = "gemini-embedding-2"
 DEFAULT_EMBEDDING_DIMENSIONS = 768
 
 
@@ -258,7 +259,12 @@ def get_pages_embeddings(
     embedding_dimensions = int(
         os.environ.get("EMBEDDING_DIMENSIONS", str(DEFAULT_EMBEDDING_DIMENSIONS))
     )
-    genai_client = genai.Client(vertexai=True, project=project, location=location)
+    embedding_location = (
+        os.environ.get("EMBEDDING_LOCATION", DEFAULT_EMBEDDING_LOCATION) or location
+    )
+    genai_client = genai.Client(
+        vertexai=True, project=project, location=embedding_location
+    )
 
     max_input_texts = 5
     for batch in itertools.batched(pages, max_input_texts):
