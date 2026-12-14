@@ -23,7 +23,12 @@ from datetime import datetime
 import functions_framework
 from cloudevents.http import CloudEvent
 from google import genai  # type: ignore
-from google.genai.types import EmbedContentConfig, GenerateContentConfig  # type: ignore
+from google.genai.types import (  # type: ignore
+    Content,
+    EmbedContentConfig,
+    GenerateContentConfig,
+    Part,
+)
 from google.api_core.client_options import ClientOptions
 from google.api_core.retry import Retry
 from google.cloud import aiplatform
@@ -270,7 +275,7 @@ def get_pages_embeddings(
     for batch in itertools.batched(pages, max_input_texts):
         response = genai_client.models.embed_content(
             model=embedding_model,
-            contents=list(batch),
+            contents=[Content(parts=[Part.from_text(text=page)]) for page in batch],
             config=EmbedContentConfig(
                 output_dimensionality=embedding_dimensions,
                 task_type="RETRIEVAL_DOCUMENT",
